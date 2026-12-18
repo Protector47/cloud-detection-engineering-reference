@@ -1,0 +1,28 @@
+title: Kubernetes Admission Webhook Configuration Modified or Deleted
+id: 6d9b3c41-4a7f-4b88-9c12-400000000004
+status: stable
+description: Detects create, update, patch, or delete operations on MutatingWebhookConfiguration or ValidatingWebhookConfiguration resources.
+author: Protector47
+date: 2026/12/18
+logsource:
+  product: kubernetes
+  service: audit
+detection:
+  selection:
+    objectRef.resource:
+      - mutatingwebhookconfigurations
+      - validatingwebhookconfigurations
+    verb:
+      - create
+      - update
+      - patch
+      - delete
+  filter_gitops:
+    user.username: system:serviceaccount:argocd:argocd-application-controller
+  condition: selection and not filter_gitops
+falsepositives:
+  - Planned policy engine or cert-manager upgrade outside the ArgoCD controller.
+level: critical
+tags:
+  - attack.defense_evasion
+  - attack.persistence

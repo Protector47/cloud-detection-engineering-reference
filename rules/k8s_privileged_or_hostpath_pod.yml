@@ -1,0 +1,29 @@
+title: Kubernetes Privileged or hostPath Pod Created
+id: 6d9b3c41-4a7f-4b88-9c12-400000000002
+status: stable
+description: Detects creation of a Pod with privileged securityContext or a hostPath volume mount outside approved system namespaces.
+author: Protector47
+date: 2026/12/18
+logsource:
+  product: kubernetes
+  service: audit
+detection:
+  selection_privileged:
+    objectRef.resource: pods
+    verb: create
+    requestObject.spec.containers.securityContext.privileged: true
+  selection_hostpath:
+    objectRef.resource: pods
+    verb: create
+    requestObject.spec.volumes.hostPath.path|startswith: /
+  filter_system_ns:
+    objectRef.namespace:
+      - kube-system
+      - observability
+  condition: 1 of selection_* and not filter_system_ns
+falsepositives:
+  - Approved node-level storage or networking agents deployed outside kube-system.
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.execution

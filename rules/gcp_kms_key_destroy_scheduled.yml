@@ -1,0 +1,21 @@
+title: GCP Cloud KMS CryptoKey Version Scheduled for Destruction
+id: 6d9b3c41-4a7f-4b88-9c12-300000000004
+status: stable
+description: Detects DestroyCryptoKeyVersion calls in Cloud KMS that can lead to irreversible loss of encrypted data.
+author: Protector47
+date: 2026/12/18
+logsource:
+  product: gcp
+  service: gcp.audit
+detection:
+  selection:
+    protoPayload.serviceName: cloudkms.googleapis.com
+    protoPayload.methodName: DestroyCryptoKeyVersion
+  filter_denied:
+    protoPayload.status.code: 7
+  condition: selection and not filter_denied
+falsepositives:
+  - Planned decommissioning of an older rotated key version with zero active references.
+level: critical
+tags:
+  - attack.impact

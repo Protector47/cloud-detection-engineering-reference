@@ -1,0 +1,26 @@
+title: Entra ID Privileged Role Assigned Outside PIM
+id: 6d9b3c41-4a7f-4b88-9c12-200000000003
+status: stable
+description: Detects direct assignment of Global Administrator, Privileged Role Administrator, or Application Administrator roles outside MS-PIM.
+author: Protector47
+date: 2026/12/18
+logsource:
+  product: azure
+  service: auditlogs
+detection:
+  selection:
+    operationName: Add member to role
+    result: success
+    targetResources.modifiedProperties.newValue|contains:
+      - Global Administrator
+      - Privileged Role Administrator
+      - Application Administrator
+  filter_pim:
+    initiatedBy.app.displayName: MS-PIM
+  condition: selection and not filter_pim
+falsepositives:
+  - Approved emergency break-glass elevation.
+level: critical
+tags:
+  - attack.privilege_escalation
+  - attack.persistence

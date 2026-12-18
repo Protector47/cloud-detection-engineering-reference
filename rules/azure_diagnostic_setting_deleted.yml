@@ -1,0 +1,21 @@
+title: Azure Activity Diagnostic Setting Deleted
+id: 6d9b3c41-4a7f-4b88-9c12-200000000004
+status: stable
+description: Detects deletion of Azure Monitor diagnostic settings that forward control-plane logs to SIEM or Log Analytics.
+author: Protector47
+date: 2026/12/18
+logsource:
+  product: azure
+  service: activitylogs
+detection:
+  selection:
+    operationName: Microsoft.Insights/diagnosticSettings/delete
+    resultType: Success
+  filter_iac_sp:
+    caller: svc-terraform-logging@example.internal
+  condition: selection and not filter_iac_sp
+falsepositives:
+  - Planned SIEM workspace migration during an approved change window.
+level: critical
+tags:
+  - attack.defense_evasion

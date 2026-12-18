@@ -1,0 +1,22 @@
+title: GCP Service Account User-Managed Key Created
+id: 6d9b3c41-4a7f-4b88-9c12-300000000002
+status: stable
+description: Detects creation of a user-managed private key for a GCP service account.
+author: Protector47
+date: 2026/12/18
+logsource:
+  product: gcp
+  service: gcp.audit
+detection:
+  selection:
+    protoPayload.serviceName: iam.googleapis.com
+    protoPayload.methodName: google.iam.admin.v1.CreateServiceAccountKey
+  filter_denied:
+    protoPayload.status.code: 7
+  condition: selection and not filter_denied
+falsepositives:
+  - Approved legacy integration explicitly exempted from Workload Identity Federation.
+level: high
+tags:
+  - attack.persistence
+  - attack.credential_access

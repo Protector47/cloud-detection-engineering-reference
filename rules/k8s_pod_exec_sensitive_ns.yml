@@ -1,0 +1,29 @@
+title: Kubernetes Interactive Exec into Sensitive Namespace Pod
+id: 6d9b3c41-4a7f-4b88-9c12-400000000003
+status: stable
+description: Detects pods/exec requests targeting workloads in kube-system, prod, or production namespaces.
+author: Protector47
+date: 2026/12/18
+logsource:
+  product: kubernetes
+  service: audit
+detection:
+  selection:
+    objectRef.resource: pods
+    objectRef.subresource: exec
+    verb:
+      - create
+      - get
+    objectRef.namespace:
+      - kube-system
+      - prod
+      - production
+  filter_forbidden:
+    responseStatus.code: 403
+  condition: selection and not filter_forbidden
+falsepositives:
+  - Incident response troubleshooting by on-call SRE with an active break-glass ticket.
+level: high
+tags:
+  - attack.execution
+  - attack.credential_access

@@ -1,0 +1,142 @@
+platform: AWS CloudTrail
+detections:
+  - id: AWS-DET-001
+    title: CloudTrail Logging Stopped or Trail Deleted
+    platform: AWS CloudTrail
+    log_source: aws.cloudtrail
+    severity: critical
+    tactic:
+      - Defense Evasion
+    signal: StopLogging, DeleteTrail, or UpdateTrail disabling multi-region or global service events on an active trail.
+    false_positives:
+      - Planned logging pipeline migration executed by the infrastructure automation role during a change window.
+      - Sandbox account teardown scripts removing non-organization trails.
+    triage_steps:
+      - Check userIdentity.arn, sourceIPAddress, and userAgent against approved CI/CD runners.
+      - Confirm whether the affected trail is an organization trail or the sole regional management trail.
+      - Re-enable logging immediately if unauthorized, then review adjacent IAM and STS calls from the same principal.
+    verification_query: "eventSource = 'cloudtrail.amazonaws.com' AND eventName IN ('StopLogging', 'DeleteTrail', 'UpdateTrail')"
+    rule_file: rules/aws_cloudtrail_tampering.yml
+
+  - id: AWS-DET-002
+    title: AWS Root Account API or Console Activity
+    platform: AWS CloudTrail
+    log_source: aws.cloudtrail
+    severity: critical
+    tactic:
+      - Privilege Escalation
+      - Initial Access
+    signal: Any non-AWS-service API call or console sign-in executed with userIdentity.type equal to Root.
+    false_positives:
+      - Break-glass recovery, billing contact changes, or initial account bootstrap tasks.
+      - Rare AWS internal service events invoked on behalf of root (filter on invokedBy).
+    triage_steps:
+      - Verify whether an approved break-glass ticket exists for the account and time window.
+      - Inspect sourceIPAddress, userAgent, and MFA status in additionalEventData.
+      - Rotate root credentials, verify hardware MFA, and audit any IAM or billing changes made during the session.
+    verification_query: "userIdentity.type = 'Root' AND userIdentity.invokedBy IS NULL"
+    rule_file: rules/aws_root_account_usage.yml
+
+  - id: AWS-DET-003
+    title: IAM Role Trust Policy or Inline Policy Escalation
+    platform: AWS CloudTrail
+    log_source: aws.cloudtrail
+    severity: high
+    tactic:
+      - Privilege Escalation
+      - Persistence
+    signal: UpdateAssumeRolePolicy adding external AWS accounts or wildcard principals, or PutRolePolicy/AttachRolePolicy granting administrative actions.
+    false_positives:
+      - Approved Terraform or CloudFormation role deployments from the infrastructure pipeline.
+      - Cross-account vendor onboarding with documented external IDs and scoped actions.
+    triage_steps:
+      - Diff the new trust policy document in requestParameters.policyDocument against the prior version.
+      - Check for missing sts:ExternalId conditions or wildcard AWS principals.
+      - Review sts:AssumeRole events targeting the modified role within the next 24 hours.
+    verification_query: "eventSource = 'iam.amazonaws.com' AND eventName IN ('UpdateAssumeRolePolicy', 'PutRolePolicy', 'AttachRolePolicy')"
+
+  - id: AWS-DET-004
+    title: KMS Key Policy Modified for Broad Access
+    platform: AWS CloudTrail
+    log_source: aws.cloudtrail
+    severity: high
+    tactic:
+      - Credential Access
+      - Defense Evasion
+    signal: PutKeyPolicy granting kms:Decrypt, kms:ReEncrypt*, or kms:* to external account principals or wildcard principals without strict conditions.
+    false_positives:
+      - Cross-account backup or log aggregation setup using an approved KMS key policy module.
+    triage_steps:
+      - Inspect requestParameters.policy for Principal.AWS values outside the AWS Organization.
+      - Identify which S3 buckets, EBS volumes, or Secrets Manager entries rely on the target keyId.
+      - Revert the key policy if unapproved and check CloudTrail for subsequent Decrypt calls.
+    verification_query: "eventSource = 'kms.amazonaws.com' AND eventName = 'PutKeyPolicy' AND requestParameters.policy LIKE '%\"*\"%'"
+
+  - id: AWS-DET-005
+    title: S3 Public Access Block Disabled or Deleted
+    platform: AWS CloudTrail
+    log_source: aws.cloudtrail
+    severity: high
+    tactic:
+      - Defense Evasion
+      - Exfiltration
+    signal: DeletePublicAccessBlock or PutPublicAccessBlock setting any block flag to false at the account or bucket level.
+    false_positives:
+      - Intentional creation of a dedicated static web asset bucket exempted by security review.
+    triage_steps:
+      - Confirm whether the bucket stores internal, customer, or backup data.
+      - Check for follow-up PutBucketPolicy or PutBucketAcl calls granting public read or list permissions.
+      - Restore Block Public Access settings immediately if the bucket is not an approved public host.
+    verification_query: "eventSource = 's3.amazonaws.com' AND eventName IN ('DeletePublicAccessBlock', 'PutPublicAccessBlock')"
+    rule_file: rules/aws_s3_public_access_block_disabled.yml
+
+  - id: AWS-DET-006
+    title: Security Group Ingress Opened to 0.0.0.0/0 on Admin Ports
+    platform: AWS CloudTrail
+    log_source: aws.cloudtrail
+    severity: high
+    tactic:
+      - Initial Access
+      - Defense Evasion
+    signal: AuthorizeSecurityGroupIngress exposing TCP ports 22, 3389, 5432, 3306, or all traffic to 0.0.0.0/0 or ::/0.
+    false_positives:
+      - Temporary bastion troubleshooting rules created in isolated lab accounts.
+    triage_steps:
+      - Check which ENIs, EC2 instances, or RDS clusters are attached to the modified security group.
+      - Confirm whether the subnet has a route to an Internet Gateway and public IP assignment.
+      - Revoke the ingress rule and enforce SSM Session Manager or VPN-only access.
+    verification_query: "eventSource = 'ec2.amazonaws.com' AND eventName = 'AuthorizeSecurityGroupIngress' AND requestParameters LIKE '%0.0.0.0/0%'"
+
+  - id: AWS-DET-007
+    title: IAM Access Key Created for Another User
+    platform: AWS CloudTrail
+    log_source: aws.cloudtrail
+    severity: high
+    tactic:
+      - Persistence
+      - Credential Access
+    signal: CreateAccessKey where requestParameters.userName is present and does not match userIdentity.userName.
+    false_positives:
+      - Helpdesk or IAM automation provisioning service user keys during approved onboarding.
+    triage_steps:
+      - Compare the caller identity against the target user and check whether the target holds elevated permissions.
+      - Confirm with the caller and target user if the key creation was requested.
+      - Deactivate the newly created accessKeyId in responseElements if unverified and review its API usage.
+    verification_query: "eventSource = 'iam.amazonaws.com' AND eventName = 'CreateAccessKey' AND requestParameters.userName <> userIdentity.userName"
+    rule_file: rules/aws_iam_access_key_other_user.yml
+
+  - id: AWS-DET-008
+    title: GuardDuty Detector Disabled or Deleted
+    platform: AWS CloudTrail
+    log_source: aws.cloudtrail
+    severity: critical
+    tactic:
+      - Defense Evasion
+    signal: DeleteDetector, UpdateDetector with enable=false, or DisassociateFromAdministratorAccount on an active GuardDuty detector.
+    false_positives:
+      - Account decommissioning workflow executed by the security operations automation role.
+    triage_steps:
+      - Verify the caller ARN and whether a matching change ticket exists.
+      - Re-enable the GuardDuty detector and verify delegated administrator membership.
+      - Pivot on the caller session to inspect recent IAM, EC2, and S3 control-plane events.
+    verification_query: "eventSource = 'guardduty.amazonaws.com' AND eventName IN ('DeleteDetector', 'UpdateDetector', 'DisassociateFromAdministratorAccount')"

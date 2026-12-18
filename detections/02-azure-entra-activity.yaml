@@ -1,0 +1,140 @@
+platform: Azure / Entra ID
+detections:
+  - id: AZ-DET-001
+    title: Conditional Access Policy Modified or Deleted
+    platform: Azure / Entra ID
+    log_source: azure.auditlogs
+    severity: critical
+    tactic:
+      - Defense Evasion
+    signal: Update or delete operation on an Entra ID Conditional Access policy, especially disabling enforcement or adding user/location exclusions.
+    false_positives:
+      - Planned Conditional Access rollout or pilot group adjustment by the identity engineering team.
+    triage_steps:
+      - Compare oldValue and newValue in targetResources.modifiedProperties for weakened grant controls or new exclusions.
+      - Verify the initiating user's sign-in risk, IP address, and change ticket.
+      - Restore the prior policy state if unauthorized and review recent sign-ins from excluded accounts.
+    verification_query: "category = 'Policy' AND operationName IN ('Update conditional access policy', 'Delete conditional access policy')"
+    rule_file: rules/azure_conditional_access_modified.yml
+
+  - id: AZ-DET-002
+    title: Credential Added to Service Principal or Application
+    platform: Azure / Entra ID
+    log_source: azure.auditlogs
+    severity: high
+    tactic:
+      - Persistence
+      - Credential Access
+    signal: Addition of a client secret or certificate to an Entra ID application or service principal.
+    false_positives:
+      - Scheduled secret rotation executed by a known secret management pipeline or application owner.
+    triage_steps:
+      - Identify the target application's Microsoft Graph and Azure RBAC permissions.
+      - Confirm whether the initiator is the documented owner and whether rotation was scheduled.
+      - Revoke the new key credential immediately if unapproved and check ServicePrincipalSignInLogs for token issuance.
+    verification_query: "operationName IN ('Update application - Certificates and secrets management', 'Add service principal credentials')"
+    rule_file: rules/azure_sp_credential_added.yml
+
+  - id: AZ-DET-003
+    title: Privileged Entra ID Role Assigned Outside PIM
+    platform: Azure / Entra ID
+    log_source: azure.auditlogs
+    severity: critical
+    tactic:
+      - Privilege Escalation
+      - Persistence
+    signal: Direct permanent assignment of Global Administrator, Privileged Role Administrator, or Application Administrator roles.
+    false_positives:
+      - Approved emergency break-glass elevation documented in an incident ticket.
+      - Just-in-time PIM activation (filter on initiatedBy.app.displayName = 'MS-PIM').
+    triage_steps:
+      - Check whether the assignment was initiated by MS-PIM or directly by a user or service principal.
+      - Inspect the target principal's MFA state and recent sign-in activity.
+      - Remove unauthorized permanent assignments and require PIM eligibility with approval.
+    verification_query: "operationName = 'Add member to role' AND targetResources LIKE '%Global Administrator%'"
+    rule_file: rules/azure_privileged_role_assigned.yml
+
+  - id: AZ-DET-004
+    title: Azure Activity Diagnostic Setting Deleted
+    platform: Azure / Entra ID
+    log_source: azure.activitylogs
+    severity: critical
+    tactic:
+      - Defense Evasion
+    signal: Deletion of a Microsoft.Insights diagnosticSettings resource that forwards subscription or tenant logs to SIEM or Log Analytics.
+    false_positives:
+      - Planned SIEM workspace migration executed by the cloud platform IaC service principal.
+    triage_steps:
+      - Confirm which subscription or resource lost log forwarding.
+      - Check the caller's identity, IP, and subsequent control-plane write actions.
+      - Re-apply the diagnostic setting baseline via policy or Terraform and audit the blind window.
+    verification_query: "operationName = 'Microsoft.Insights/diagnosticSettings/delete' AND resultType = 'Success'"
+    rule_file: rules/azure_diagnostic_setting_deleted.yml
+
+  - id: AZ-DET-005
+    title: Key Vault Access Policy or Network Firewall Weakened
+    platform: Azure / Entra ID
+    log_source: azure.activitylogs
+    severity: high
+    tactic:
+      - Credential Access
+      - Defense Evasion
+    signal: Key Vault write operation granting secret/key list or get permissions to a new principal, or switching networkAcls.defaultAction to Allow.
+    false_positives:
+      - Approved workload onboarding adding a managed identity with least-privilege Get permissions.
+    triage_steps:
+      - Inspect the updated accessPolicies or RBAC assignments and check networkAcls.defaultAction.
+      - Review Key Vault AuditEvent logs for SecretGet or KeySign calls from the newly added principal.
+      - Revert unauthorized changes and rotate exposed secrets.
+    verification_query: "operationName IN ('Microsoft.KeyVault/vaults/write', 'Microsoft.KeyVault/vaults/accessPolicies/write')"
+
+  - id: AZ-DET-006
+    title: Storage Account Public Blob Access Enabled
+    platform: Azure / Entra ID
+    log_source: azure.activitylogs
+    severity: high
+    tactic:
+      - Exfiltration
+      - Defense Evasion
+    signal: Storage account update setting allowBlobPublicAccess to true or container ACL changed to allow anonymous read access.
+    false_positives:
+      - Dedicated public CDN origin storage account approved for unauthenticated static assets.
+    triage_steps:
+      - Determine the data classification of blobs inside the affected storage account.
+      - Review storage analytics logs for anonymous GET requests following the configuration change.
+      - Disable allowBlobPublicAccess and enforce Azure Policy deny rules for non-public subscriptions.
+    verification_query: "operationName = 'Microsoft.Storage/storageAccounts/write' AND properties.allowBlobPublicAccess = true"
+
+  - id: AZ-DET-007
+    title: Federated Identity Credential Added to Application
+    platform: Azure / Entra ID
+    log_source: azure.auditlogs
+    severity: high
+    tactic:
+      - Persistence
+      - Initial Access
+    signal: Creation of a federatedIdentityCredential allowing an external OIDC issuer (such as GitHub Actions or another cloud) to obtain tokens for an Entra application.
+    false_positives:
+      - Approved CI/CD workload identity setup using a pinned repository and branch subject claim.
+    triage_steps:
+      - Inspect the issuer and subject claim for overly broad wildcards or untrusted external repositories.
+      - Review the application's Graph API and Azure subscription role assignments.
+      - Remove unapproved federated credentials and inspect ServicePrincipalSignInLogs for issued tokens.
+    verification_query: "operationName = 'Add federated identity credential'"
+
+  - id: AZ-DET-008
+    title: Unusual MFA Method Registered on Privileged Account
+    platform: Azure / Entra ID
+    log_source: azure.auditlogs
+    severity: high
+    tactic:
+      - Persistence
+      - Credential Access
+    signal: User registered a new MFA device, phone number, or authenticator app from an unfamiliar IP, ASN, or country, especially for an admin user.
+    false_positives:
+      - Legitimate phone replacement by a traveling employee verified through IT helpdesk.
+    triage_steps:
+      - Correlate the registration timestamp with the user's SignInLogs IP, device compliance, and session ID.
+      - Contact the user out-of-band to confirm whether they enrolled a new method.
+      - Revoke refresh tokens, delete the unauthorized MFA method, and reset the password if unconfirmed.
+    verification_query: "operationName = 'User registered security info' AND result = 'success'"

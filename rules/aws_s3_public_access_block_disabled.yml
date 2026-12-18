@@ -1,0 +1,30 @@
+title: AWS S3 Public Access Block Disabled or Deleted
+id: 6d9b3c41-4a7f-4b88-9c12-100000000003
+status: stable
+description: Detects deletion of S3 Public Access Block or updates that disable public access protections on a bucket or account.
+author: Protector47
+date: 2026/12/18
+logsource:
+  product: aws
+  service: cloudtrail
+detection:
+  selection_delete:
+    eventSource: s3.amazonaws.com
+    eventName: DeletePublicAccessBlock
+  selection_disable:
+    eventSource: s3.amazonaws.com
+    eventName: PutPublicAccessBlock
+    requestParameters.PublicAccessBlockConfiguration.BlockPublicAcls: false
+  selection_disable_policy:
+    eventSource: s3.amazonaws.com
+    eventName: PutPublicAccessBlock
+    requestParameters.PublicAccessBlockConfiguration.BlockPublicPolicy: false
+  filter_denied:
+    errorCode: AccessDenied
+  condition: 1 of selection_* and not filter_denied
+falsepositives:
+  - Approved static web hosting bucket provisioned under security review.
+level: high
+tags:
+  - attack.defense_evasion
+  - attack.exfiltration

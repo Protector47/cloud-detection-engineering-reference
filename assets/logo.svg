@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160" role="img" aria-label="Protector47 Cloud Detection Engineering Logo">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#131f35"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+  <rect width="160" height="160" rx="24" fill="url(#bgGrad)" stroke="#1e293b" stroke-width="2"/>
+  <path d="M80 24 L126 42 V78 C126 108 106 128 80 138 C54 128 34 108 34 78 V42 Z" fill="#0f172a" stroke="url(#accentGrad)" stroke-width="3.5" stroke-linejoin="round"/>
+  <polyline points="50,84 65,84 73,64 83,100 92,76 100,84 110,84" fill="none" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="80" cy="48" r="4" fill="#22d3ee"/>
+  <circle cx="58" cy="60" r="3" fill="#64748b"/>
+  <circle cx="102" cy="60" r="3" fill="#64748b"/>
+  <line x1="61" y1="58" x2="77" y2="49" stroke="#334155" stroke-width="1.5"/>
+  <line x1="99" y1="58" x2="83" y2="49" stroke="#334155" stroke-width="1.5"/>
+</svg>

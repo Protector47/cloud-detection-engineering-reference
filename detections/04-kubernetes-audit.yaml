@@ -1,0 +1,141 @@
+platform: Kubernetes Audit
+detections:
+  - id: K8S-DET-001
+    title: ClusterRoleBinding Created or Patched to cluster-admin
+    platform: Kubernetes Audit
+    log_source: kubernetes.audit
+    severity: critical
+    tactic:
+      - Privilege Escalation
+      - Persistence
+    signal: Creation or update of a ClusterRoleBinding referencing roleRef.name equal to cluster-admin for a user, group, or ServiceAccount.
+    false_positives:
+      - Cluster bootstrap controller or GitOps reconciliation during initial cluster provisioning.
+    triage_steps:
+      - Inspect user.username, sourceIPs, and requestObject.subjects in the audit record.
+      - Confirm whether the bound subject is an approved break-glass group or platform controller.
+      - Delete unauthorized bindings immediately and audit all API requests made by the bound subject.
+    verification_query: "objectRef.resource = 'clusterrolebindings' AND verb IN ('create', 'update', 'patch') AND requestObject.roleRef.name = 'cluster-admin'"
+    rule_file: rules/k8s_cluster_admin_binding.yml
+
+  - id: K8S-DET-002
+    title: Privileged or hostPath Pod Created
+    platform: Kubernetes Audit
+    log_source: kubernetes.audit
+    severity: high
+    tactic:
+      - Privilege Escalation
+      - Execution
+    signal: Pod creation specifying securityContext.privileged=true or mounting sensitive hostPath volumes such as / or /var/run/docker.sock.
+    false_positives:
+      - Approved node DaemonSets (CNI, CSI, or node monitoring agents) deployed in kube-system or observability namespaces.
+    triage_steps:
+      - Check objectRef.namespace, container image digest, and the workload controller owner.
+      - Verify whether Pod Security Admission restricted profile should have blocked the pod.
+      - Evict or delete unauthorized pods and inspect node-level logs for host filesystem access.
+    verification_query: "objectRef.resource = 'pods' AND verb = 'create' AND (requestObject.spec.containers.securityContext.privileged = true OR requestObject.spec.volumes.hostPath IS NOT NULL)"
+    rule_file: rules/k8s_privileged_or_hostpath_pod.yml
+
+  - id: K8S-DET-003
+    title: Bulk Secret Listing Across Namespaces
+    platform: Kubernetes Audit
+    log_source: kubernetes.audit
+    severity: high
+    tactic:
+      - Credential Access
+      - Discovery
+    signal: Cluster-wide list or watch request on secrets (empty objectRef.namespace) or rapid enumeration of secrets across multiple namespaces by a non-controller principal.
+    false_positives:
+      - Authorized cluster controllers such as external-secrets-operator or kube-controller-manager.
+    triage_steps:
+      - Identify user.username and userAgent to distinguish human/workload pods from built-in controllers.
+      - Check responseStatus.code to confirm whether secret payloads were returned (HTTP 200).
+      - Revoke the caller's RBAC binding and rotate secrets in the exposed namespaces.
+    verification_query: "objectRef.resource = 'secrets' AND verb = 'list' AND objectRef.namespace IS NULL"
+
+  - id: K8S-DET-004
+    title: Interactive Exec into Pod in Sensitive Namespace
+    platform: Kubernetes Audit
+    log_source: kubernetes.audit
+    severity: high
+    tactic:
+      - Execution
+      - Credential Access
+    signal: Create or get request on pods/exec subresource targeting pods in kube-system, prod, or production namespaces.
+    false_positives:
+      - Incident troubleshooting by an on-call SRE with an active break-glass session.
+    triage_steps:
+      - Inspect requestURI query parameters (command, container) and caller sourceIPs.
+      - Confirm with the initiating engineer whether an approved troubleshooting ticket exists.
+      - Isolate the target pod and rotate mounted ServiceAccount tokens or workload credentials if unauthorized.
+    verification_query: "objectRef.resource = 'pods' AND objectRef.subresource = 'exec' AND objectRef.namespace IN ('kube-system', 'prod', 'production')"
+    rule_file: rules/k8s_pod_exec_sensitive_ns.yml
+
+  - id: K8S-DET-005
+    title: Admission Webhook Configuration Modified or Deleted
+    platform: Kubernetes Audit
+    log_source: kubernetes.audit
+    severity: critical
+    tactic:
+      - Defense Evasion
+      - Persistence
+    signal: Create, update, patch, or delete on mutatingwebhookconfigurations or validatingwebhookconfigurations, potentially disabling policy enforcement or injecting sidecars.
+    false_positives:
+      - Planned upgrade of Kyverno, OPA Gatekeeper, cert-manager, or service mesh control plane by GitOps.
+    triage_steps:
+      - Verify whether the webhook clientConfig URL or service points to an approved internal namespace.
+      - Check if a policy engine webhook was deleted or switched to failurePolicy=Ignore.
+      - Restore the baseline webhook configuration from GitOps and review recent pod creations.
+    verification_query: "objectRef.resource IN ('mutatingwebhookconfigurations', 'validatingwebhookconfigurations') AND verb IN ('create', 'update', 'patch', 'delete')"
+    rule_file: rules/k8s_admission_webhook_modified.yml
+
+  - id: K8S-DET-006
+    title: Anonymous User Granted RBAC Permissions
+    platform: Kubernetes Audit
+    log_source: kubernetes.audit
+    severity: critical
+    tactic:
+      - Initial Access
+      - Privilege Escalation
+    signal: RoleBinding or ClusterRoleBinding assigning permissions to system:anonymous or system:unauthenticated.
+    false_positives:
+      - Rarely required for legacy healthz probe exemptions; almost never valid for application namespaces.
+    triage_steps:
+      - Inspect the bound Role or ClusterRole to determine which API resources became unauthenticated.
+      - Delete the binding immediately unless explicitly required for public discovery endpoints.
+      - Search API server audit logs for requests from system:anonymous after the binding timestamp.
+    verification_query: "objectRef.resource IN ('rolebindings', 'clusterrolebindings') AND requestObject.subjects.name IN ('system:anonymous', 'system:unauthenticated')"
+
+  - id: K8S-DET-007
+    title: ServiceAccount Token Requested for Privileged ServiceAccount
+    platform: Kubernetes Audit
+    log_source: kubernetes.audit
+    severity: high
+    tactic:
+      - Credential Access
+      - Privilege Escalation
+    signal: TokenRequest API call (serviceaccounts/token) issued by an unexpected user or pod for a ServiceAccount in kube-system or a cluster-admin bound account.
+    false_positives:
+      - Kubelet projecting bound tokens for pods scheduled onto nodes (user.username prefixed with system:node:).
+    triage_steps:
+      - Verify that user.username is not a legitimate kubelet node identity.
+      - Check the requested expirationSeconds and audiences in requestObject.spec.
+      - Audit subsequent API calls authenticated as the target ServiceAccount.
+    verification_query: "objectRef.resource = 'serviceaccounts' AND objectRef.subresource = 'token' AND objectRef.namespace = 'kube-system'"
+
+  - id: K8S-DET-008
+    title: Control-Plane Audit Policy or Static Pod Manifest Modified
+    platform: Kubernetes Audit
+    log_source: kubernetes.audit
+    severity: critical
+    tactic:
+      - Defense Evasion
+      - Persistence
+    signal: Changes to kube-apiserver audit policy ConfigMaps, control-plane static pod manifests, or managed cluster audit logging configuration.
+    false_positives:
+      - Scheduled Kubernetes minor version upgrade executed by the cloud provider or cluster lifecycle controller.
+    triage_steps:
+      - Correlate the change with cloud control-plane update events (EKS/AKS/GKE) or host FIM alerts on control-plane nodes.
+      - Verify that audit logging still captures RequestResponse metadata for RBAC, secrets, and webhook changes.
+      - Re-apply hardened API server flags and audit policy if unauthorized.
+    verification_query: "objectRef.namespace = 'kube-system' AND objectRef.name LIKE '%audit%' AND verb IN ('update', 'patch', 'delete')"

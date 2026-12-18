@@ -1,0 +1,22 @@
+title: Entra ID Conditional Access Policy Modified or Deleted
+id: 6d9b3c41-4a7f-4b88-9c12-200000000001
+status: stable
+description: Detects updates or deletions of Entra ID Conditional Access policies that enforce sign-in and MFA controls.
+author: Protector47
+date: 2026/12/18
+logsource:
+  product: azure
+  service: auditlogs
+detection:
+  selection:
+    category: Policy
+    operationName:
+      - Update conditional access policy
+      - Delete conditional access policy
+    result: success
+  condition: selection
+falsepositives:
+  - Planned Conditional Access policy changes by identity engineering.
+level: critical
+tags:
+  - attack.defense_evasion

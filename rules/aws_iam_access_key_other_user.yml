@@ -1,0 +1,25 @@
+title: AWS IAM Access Key Created by Administrative Role
+id: 6d9b3c41-4a7f-4b88-9c12-100000000004
+status: stable
+description: Detects IAM CreateAccessKey calls targeting a specified IAM user, commonly abused for persistent credential creation.
+author: Protector47
+date: 2026/12/18
+logsource:
+  product: aws
+  service: cloudtrail
+detection:
+  selection:
+    eventSource: iam.amazonaws.com
+    eventName: CreateAccessKey
+    requestParameters.userName|startswith: ""
+  filter_self_service_bot:
+    userIdentity.arn|contains: ":assumed-role/iam-key-rotation-bot/"
+  filter_denied:
+    errorCode: AccessDenied
+  condition: selection and not filter_self_service_bot and not filter_denied
+falsepositives:
+  - Scheduled IAM service user onboarding by IT operations.
+level: high
+tags:
+  - attack.persistence
+  - attack.credential_access

@@ -1,0 +1,139 @@
+platform: GCP Audit Logs
+detections:
+  - id: GCP-DET-001
+    title: Cloud Audit Log Sink Deleted or Modified
+    platform: GCP Audit Logs
+    log_source: gcp.audit
+    severity: critical
+    tactic:
+      - Defense Evasion
+    signal: DeleteSink or UpdateSink on a project, folder, or organization logging sink, or disabling a sink filter used for security log export.
+    false_positives:
+      - Logging pipeline maintenance executed by the central observability Terraform service account.
+    triage_steps:
+      - Check authenticationInfo.principalEmail and callerIp against approved IaC runners.
+      - Inspect request.sink.filter and destination to see whether security audit logs were dropped or redirected.
+      - Restore the sink configuration immediately and review all admin activity during the gap.
+    verification_query: "protoPayload.serviceName = 'logging.googleapis.com' AND protoPayload.methodName LIKE '%Sink'"
+    rule_file: rules/gcp_audit_sink_modified.yml
+
+  - id: GCP-DET-002
+    title: Organization Policy Constraint Overridden
+    platform: GCP Audit Logs
+    log_source: gcp.audit
+    severity: critical
+    tactic:
+      - Defense Evasion
+      - Privilege Escalation
+    signal: SetOrgPolicy or DeleteOrgPolicy relaxing security guardrails such as iam.disableServiceAccountKeyCreation or storage.publicAccessPrevention.
+    false_positives:
+      - Approved exception on an isolated sandbox project with documented security sign-off.
+    triage_steps:
+      - Identify which constraint name and scope (organization, folder, or project) was relaxed.
+      - Check whether the caller also created service account keys or public buckets shortly after.
+      - Re-enforce the organization policy and audit newly created resources in the affected scope.
+    verification_query: "protoPayload.serviceName = 'orgpolicy.googleapis.com' AND protoPayload.methodName IN ('google.cloud.orgpolicy.v2.OrgPolicy.UpdatePolicy', 'google.cloud.orgpolicy.v2.OrgPolicy.DeletePolicy')"
+
+  - id: GCP-DET-003
+    title: Service Account User-Managed Key Created
+    platform: GCP Audit Logs
+    log_source: gcp.audit
+    severity: high
+    tactic:
+      - Persistence
+      - Credential Access
+    signal: CreateServiceAccountKey issuing a long-lived downloadable private key for a GCP service account.
+    false_positives:
+      - Legacy third-party integration exempted from Workload Identity Federation during an approved migration.
+    triage_steps:
+      - Check the target service account's IAM roles across projects and folders.
+      - Verify whether the creator principal normally manages keys for this workload.
+      - Disable or delete the key if unapproved and check audit logs for API calls signed by that key ID.
+    verification_query: "protoPayload.methodName = 'google.iam.admin.v1.CreateServiceAccountKey'"
+    rule_file: rules/gcp_sa_key_created.yml
+
+  - id: GCP-DET-004
+    title: Project IAM Policy Granted Owner or Editor Role
+    platform: GCP Audit Logs
+    log_source: gcp.audit
+    severity: high
+    tactic:
+      - Privilege Escalation
+      - Persistence
+    signal: SetIamPolicy binding roles/owner, roles/editor, or roles/iam.securityAdmin to a user, group, or service account.
+    false_positives:
+      - Initial project bootstrap executed by the organization landing-zone automation pipeline.
+    triage_steps:
+      - Review serviceData.policyDelta.bindingDeltas for ADD actions granting basic or IAM admin roles.
+      - Confirm whether the added member is an external domain account or unexpected service account.
+      - Remove the over-privileged binding and replace it with scoped predefined or custom roles.
+    verification_query: "protoPayload.methodName = 'SetIamPolicy' AND protoPayload.request.policy.bindings.role IN ('roles/owner', 'roles/editor')"
+    rule_file: rules/gcp_iam_owner_editor_grant.yml
+
+  - id: GCP-DET-005
+    title: VPC Firewall Allowing 0.0.0.0/0 Ingress on Admin Ports
+    platform: GCP Audit Logs
+    log_source: gcp.audit
+    severity: high
+    tactic:
+      - Initial Access
+      - Defense Evasion
+    signal: Compute Engine firewall insert or patch permitting ingress from 0.0.0.0/0 on SSH (22), RDP (3389), or database ports.
+    false_positives:
+      - Ephemeral test firewall rule in a non-production VPC with no external IPs attached.
+    triage_steps:
+      - Check request.sourceRanges, targetTags, and allowed ports in the firewall payload.
+      - Identify Compute Engine instances in the VPC with external NAT IPs matching the target tags.
+      - Delete or restrict the rule to Identity-Aware Proxy (35.235.240.0/20) or corporate egress ranges.
+    verification_query: "protoPayload.methodName IN ('v1.compute.firewalls.insert', 'v1.compute.firewalls.patch') AND protoPayload.request.sourceRanges = '0.0.0.0/0'"
+
+  - id: GCP-DET-006
+    title: GCS Bucket Made Public via allUsers or allAuthenticatedUsers
+    platform: GCP Audit Logs
+    log_source: gcp.audit
+    severity: high
+    tactic:
+      - Exfiltration
+      - Defense Evasion
+    signal: storage.setIamPermissions adding allUsers or allAuthenticatedUsers to a Cloud Storage bucket IAM policy.
+    false_positives:
+      - Intentionally public website or software distribution bucket approved in the bucket inventory.
+    triage_steps:
+      - Verify bucket classification and whether uniform bucket-level access and public access prevention were disabled.
+      - Remove allUsers or allAuthenticatedUsers bindings immediately if the bucket contains private data.
+      - Inspect Data Access logs (if enabled) for anonymous object reads during the exposure window.
+    verification_query: "protoPayload.methodName = 'storage.setIamPermissions' AND protoPayload.request LIKE '%allUsers%'"
+
+  - id: GCP-DET-007
+    title: Workload Identity Pool or Provider Modified
+    platform: GCP Audit Logs
+    log_source: gcp.audit
+    severity: high
+    tactic:
+      - Persistence
+      - Initial Access
+    signal: Creation or update of a Workload Identity Pool provider with weak attributeCondition expressions or untrusted external OIDC/SAML issuers.
+    false_positives:
+      - Planned CI/CD OIDC provider onboarding reviewed by cloud security engineering.
+    triage_steps:
+      - Inspect the issuerUri and attributeCondition to verify strict repository, org, or account scoping.
+      - List service accounts granting roles/iam.workloadIdentityUser to the modified pool.
+      - Revert unapproved provider updates and review STS token exchange logs.
+    verification_query: "protoPayload.serviceName = 'iam.googleapis.com' AND protoPayload.methodName LIKE '%WorkloadIdentityPoolProvider%'"
+
+  - id: GCP-DET-008
+    title: Cloud KMS CryptoKey Version Scheduled for Destruction
+    platform: GCP Audit Logs
+    log_source: gcp.audit
+    severity: critical
+    tactic:
+      - Impact
+    signal: DestroyCryptoKeyVersion scheduled on a production KMS key, which can cause irreversible data loss once the destroy window expires.
+    false_positives:
+      - Planned retirement of an older rotated key version verified as unused for decryption.
+    triage_steps:
+      - Verify whether active workloads, disks, or buckets still depend on the key version.
+      - Call RestoreCryptoKeyVersion immediately if unauthorized, before the scheduled destroy time elapses.
+      - Audit the caller's recent IAM and KMS events for signs of account compromise.
+    verification_query: "protoPayload.serviceName = 'cloudkms.googleapis.com' AND protoPayload.methodName = 'DestroyCryptoKeyVersion'"
+    rule_file: rules/gcp_kms_key_destroy_scheduled.yml

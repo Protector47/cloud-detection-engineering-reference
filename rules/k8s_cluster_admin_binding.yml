@@ -1,0 +1,28 @@
+title: Kubernetes ClusterRoleBinding Granted cluster-admin
+id: 6d9b3c41-4a7f-4b88-9c12-400000000001
+status: stable
+description: Detects creation or modification of a ClusterRoleBinding referencing the built-in cluster-admin role.
+author: Protector47
+date: 2026/12/18
+logsource:
+  product: kubernetes
+  service: audit
+detection:
+  selection:
+    objectRef.resource: clusterrolebindings
+    verb:
+      - create
+      - update
+      - patch
+    requestObject.roleRef.name: cluster-admin
+  filter_system_bootstrap:
+    user.username:
+      - system:kube-apiserver
+      - system:serviceaccount:kube-system:cluster-bootstrap-controller
+  condition: selection and not filter_system_bootstrap
+falsepositives:
+  - Initial cluster provisioning or approved break-glass role binding.
+level: critical
+tags:
+  - attack.privilege_escalation
+  - attack.persistence

@@ -1,0 +1,25 @@
+title: GCP Project IAM Policy Granted Owner or Editor Role
+id: 6d9b3c41-4a7f-4b88-9c12-300000000003
+status: stable
+description: Detects SetIamPolicy calls that bind roles/owner, roles/editor, or roles/iam.securityAdmin on a GCP project.
+author: Protector47
+date: 2026/12/18
+logsource:
+  product: gcp
+  service: gcp.audit
+detection:
+  selection:
+    protoPayload.methodName: SetIamPolicy
+    protoPayload.request.policy.bindings.role:
+      - roles/owner
+      - roles/editor
+      - roles/iam.securityAdmin
+  filter_landing_zone:
+    protoPayload.authenticationInfo.principalEmail: project-factory@org-bootstrap.iam.gserviceaccount.com
+  condition: selection and not filter_landing_zone
+falsepositives:
+  - Initial project bootstrap executed by an approved landing-zone controller.
+level: high
+tags:
+  - attack.privilege_escalation
+  - attack.persistence

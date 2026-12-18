@@ -1,0 +1,23 @@
+title: GCP Cloud Audit Log Sink Deleted or Modified
+id: 6d9b3c41-4a7f-4b88-9c12-300000000001
+status: stable
+description: Detects deletion or modification of Cloud Logging sinks that export audit logs to central storage or SIEM.
+author: Protector47
+date: 2026/12/18
+logsource:
+  product: gcp
+  service: gcp.audit
+detection:
+  selection:
+    protoPayload.serviceName: logging.googleapis.com
+    protoPayload.methodName|endswith:
+      - DeleteSink
+      - UpdateSink
+  filter_iac_sa:
+    protoPayload.authenticationInfo.principalEmail: terraform-logging@sec-ops-001.iam.gserviceaccount.com
+  condition: selection and not filter_iac_sa
+falsepositives:
+  - Approved observability pipeline changes executed outside the central IaC account.
+level: critical
+tags:
+  - attack.defense_evasion
